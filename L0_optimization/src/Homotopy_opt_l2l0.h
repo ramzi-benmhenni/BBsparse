@@ -161,7 +161,7 @@ vec mixed_BigM_homotopytemps_l2l0(mat B, vec *w, mat *H, uvec uQ1, uvec uQv, vec
 			vv1 = BH.submat(IM2, Iint1) * d1.rows(Iint1);
 			vv2 = B.cols(IM2).t() * R * (BH.submat(Iint2, Iint1) * d1.rows(Iint1));
 
-			e = (cc) / (-vv2 + vv1);
+			e = (cc) / (vv2 - vv1);
 			i8 = arg_min_p(IM2, e, &gamma_wM_moin, &i8_, eps);
 
 			gamma = min(gamma, gamma_wM_moin);

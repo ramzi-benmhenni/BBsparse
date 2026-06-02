@@ -1,5 +1,8 @@
 
 
+#ifdef USE_CPLEX
+#include <ilcplex/ilocplex.h>
+
 vec optim_withCplex_model_bigM_l0l2( mat A, vec y, double epsilon, double bigM, uvec Q1, uvec Q0){
 
 	vec  Ay;
@@ -290,3 +293,14 @@ IloEnv env;
 
 	return x;
 }
+#else
+vec optim_withCplex_model_bigM_l0l2( mat A, vec y, double epsilon, double bigM, uvec Q1, uvec Q0){
+    std::cerr << "CPLEX is not compiled in this build." << std::endl;
+    return zeros(A.n_cols);
+}
+void generate_model_l0l2_with_bigM(mat H, vec y, double epsilon, double bigM){}
+vec Cplexsolver_l0l2(mat *A,vec *y,double epsilon ,double BigM){
+    std::cerr << "CPLEX is not compiled in this build." << std::endl;
+    return zeros(A->n_cols);
+}
+#endif

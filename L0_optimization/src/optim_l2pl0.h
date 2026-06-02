@@ -1,6 +1,9 @@
 
 
 
+#ifdef USE_CPLEX
+#include <ilcplex/ilocplex.h>
+
 vec optim_withCplex_model_bigM_l2pl0(Node *node, mat A ,vec y, double lambda, double bigM, uvec Q1, uvec Q0){
 
 	vec  Ay;
@@ -36,7 +39,7 @@ vec optim_withCplex_model_bigM_l2pl0(Node *node, mat A ,vec y, double lambda, do
 					for (int i = 0; i < Q; i++)
 						objExpr += -2 * Ay(i) * x[i];
 
-					// X'*AA*X
+					// X'*HH*X
 					for (int i = 0; i < Q; i++)
 						for (int j = 0; j < Q; j++)
 							objExpr += x[i] * AA(i, j) * x[j];
@@ -385,3 +388,15 @@ else
 
 	return x;
 }
+#else
+vec optim_withCplex_model_bigM_l2pl0(Node *node, mat A ,vec y, double lambda, double bigM, uvec Q1, uvec Q0){
+    std::cerr << "CPLEX is not compiled in this build." << std::endl;
+    return zeros(A.n_cols);
+}
+void generate_model_with_bigM_l2pl0(mat H, vec y,  double lambda, double bigM){}
+void generate_model_with_sos_l2pl0(mat H, vec y,  double lambda, double bigM){}
+vec Cplexsolver_l2pl0(mat *A,vec *y, double lambda,double BigM, bool sos){
+    std::cerr << "CPLEX is not compiled in this build." << std::endl;
+    return zeros(A->n_cols);
+}
+#endif

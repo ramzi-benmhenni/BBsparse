@@ -1,10 +1,54 @@
 
+#ifdef USE_CPLEX
+#include <ilcplex/ilocplex.h>
 int CplexNodenum = 0;
 int CplexStatus = 0;
+#else
+static int CplexNodenum = 0;
+static int CplexStatus = 0;
+#endif
 
 double T_model;
 
+vec optim_QP_bigM_fallback(const mat& H, const vec& y, double bigM) {
+	mat HH = H.t() * H;
+	vec Hy = H.t() * y;
+	int Q = H.n_cols;
+	vec w = zeros(Q);
+
+	if (Q == 0) return w;
+
+	// Power iteration to find Lipschitz constant (max eigenvalue of HH)
+	double L = 1.0;
+	vec v = ones(Q);
+	for (int i = 0; i < 15; ++i) {
+		vec next_v = HH * v;
+		double norm_next_v = norm(next_v);
+		if (norm_next_v > 1e-12) {
+			v = next_v / norm_next_v;
+		} else {
+			break;
+		}
+	}
+	L = as_scalar(v.t() * HH * v);
+	if (L < 1e-6) L = 1e-6;
+
+	double step = 1.0 / L;
+	vec w_prev = w;
+	for (int iter = 0; iter < 2000; ++iter) {
+		vec grad = HH * w - Hy;
+		w = w - step * grad;
+		w = clamp(w, -bigM, bigM); // Box constraint projection
+		if (norm(w - w_prev) < 1e-7) {
+			break;
+		}
+		w_prev = w;
+	}
+	return w;
+}
+
 vec optim_QP_bigM(mat H, vec y, double bigM){
+#ifdef USE_CPLEX
 	clock_t t0, t1;
 	t0=clock();
 
@@ -75,8 +119,10 @@ t1=clock();
 				}
 
 	return w;
-
-}
+#else
+	return optim_QP_bigM_fallback(H, y, bigM);
+#endif
+}#ifdef USE_CPLEX
 vec optim_withCplex_model_bigM_l2l0( mat A ,vec y, int k, double bigM, uvec Q1, uvec Q0){
 
 	vec  Ay;
@@ -118,7 +164,7 @@ vec optim_withCplex_model_bigM_l2l0( mat A ,vec y, int k, double bigM, uvec Q1, 
 					for (int i = 0; i < Q; i++)
 						objExpr += -2 * Ay(i) * x[i];
 
-					// X'*AA*X
+					// X'*HH*X
 					for (int i = 0; i < Q; i++)
 						for (int j = 0; j < Q; j++)
 							objExpr += x[i] * AA(i, j) * x[j];
@@ -274,7 +320,7 @@ return x_relache;
  					cerr << " ERREUR : exception = " << e << endl;
  				}
 
- }
+  }
 
 void generate_model_with_bigM_l2l0(mat H, vec y, int k, double bigM){
 	mat  HH;
@@ -630,10 +676,10 @@ IloEnv env;
 	if(Q<N){
 
 		for (int i = 0; i < Q; i++)
-				x_sol[i]=vals[i];
+			x_sol[i]=vals[i];
 	}else{
 		for (int i = 0; i < Q; i++)
-				x_sol[i]=vals[i+N];
+			x_sol[i]=vals[i+N];
 	}
 
 
@@ -647,4 +693,18 @@ IloEnv env;
 
 	return x_sol;
 }
+#else
+vec optim_withCplex_model_bigM_l2l0( mat A ,vec y, int k, double bigM, uvec Q1, uvec Q0){
+    std::cerr << "CPLEX is not compiled in this build." << std::endl;
+    return zeros(A.n_cols);
+}
+void generate_model_with_sos_l2l0(mat H, vec y, int k, double bigM){}
+void generate_model_with_bigM_l2l0(mat H, vec y, int k, double bigM){}
+void generate_model_with_bigM_l2l0_NC(mat H, vec y, int k, double bigM){}
+void generate_model_with_sos_l2l0_NC(mat H, vec y, int k, double bigM){}
+vec Cplexsolver_l2l0(mat *A,vec *y,int k ,double BigM, bool sos){
+    std::cerr << "CPLEX is not compiled in this build." << std::endl;
+    return zeros(A->n_cols);
+}
+#endif
 

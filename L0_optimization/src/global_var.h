@@ -2,6 +2,11 @@
 
 
 
+#include <cmath>
+#ifndef exp10
+#define exp10(x) (std::pow(10.0, (x)))
+#endif
+
 bool opt_relaxation_with_cplex =0;
 bool opt_relaxation_with_actset = 0;
 bool opt_relaxation_with_hom = 0;

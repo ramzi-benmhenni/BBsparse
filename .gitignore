@@ -1,0 +1,17 @@
+build/
+.conda/
+.venv/
+venv/
+__pycache__/
+*.pyd
+*.so
+*.dll
+*.dylib
+*.exe
+*.a
+*.lib
+
+# Ignore generated test output files in data directories
+data/**/*_res.txt
+data/**/Sol_*.dat
+data/**/Time_*.dat
