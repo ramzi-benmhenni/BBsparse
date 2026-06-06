@@ -103,10 +103,20 @@ arma::vec mixed_BigM_homotopytemps_l2l0(const arma::mat& B, arma::vec* w, arma::
     J = arma::find(Etat_var_x == 0);
 
     for (int it = 0; it < niter; it++) {
-        v1 = HH.submat(J, Iint1) * d1.rows(Iint1);
+        arma::vec HH_d1 = HH.cols(Iint1) * d1.rows(Iint1);
+        v1 = HH_d1.elem(J);
 
+        arma::vec BH_d1;
+        if (!Iint2.is_empty() || !IM2.is_empty()) {
+            BH_d1 = BH.cols(Iint1) * d1.rows(Iint1);
+        }
+
+        arma::vec BH_d1_Iint2;
+        arma::vec HB_BH_d1;
         if (!Iint2.is_empty()) {
-            v2 = HB.submat(J, Iint2) * inv_BB * (BH.submat(Iint2, Iint1) * d1.rows(Iint1));
+            BH_d1_Iint2 = inv_BB * BH_d1.elem(Iint2);
+            HB_BH_d1 = HB.cols(Iint2) * BH_d1_Iint2;
+            v2 = HB_BH_d1.elem(J);
         } else {
             v2 = arma::zeros(J.n_elem);
         }
@@ -126,8 +136,12 @@ arma::vec mixed_BigM_homotopytemps_l2l0(const arma::mat& B, arma::vec* w, arma::
         gamma = std::min(gamma_xint_plus_P, std::min(gamma_xint_plus_N, std::min(gamma_x0_plus, gamma_xM_plus)));
 
         if (!IM1.is_empty()) {
-            vv1 = HH.submat(IM1, Iint1) * d1.rows(Iint1);
-            vv2 = HB.submat(IM1, Iint2) * inv_BB * (BH.submat(Iint2, Iint1) * d1.rows(Iint1));
+            vv1 = HH_d1.elem(IM1);
+            if (!Iint2.is_empty()) {
+                vv2 = HB_BH_d1.elem(IM1);
+            } else {
+                vv2 = arma::zeros(IM1.n_elem);
+            }
 
             e = (lambda - c.rows(IM1)) / (1.0 - vv2 + vv1);
             i5 = arg_min_p(IM1, e, &gamma_xM_moin_N, &i5_, eps);
@@ -137,21 +151,27 @@ arma::vec mixed_BigM_homotopytemps_l2l0(const arma::mat& B, arma::vec* w, arma::
         }
 
         if (!Iint2.is_empty()) {
-            d2(Iint2) = -inv_BB.t() * (BH.submat(Iint2, Iint1) * d1.rows(Iint1));
+            d2(Iint2) = -inv_BB.t() * BH_d1.elem(Iint2);
             e = (M * arma::sign(w->rows(Iint2)) - w->rows(Iint2)) / d2.rows(Iint2);
             i7 = arg_min_p(Iint2, e, &gamma_wM_plus, &i7_, eps);
             gamma = std::min(gamma, gamma_wM_plus);
         }
 
         if (!IM2.is_empty()) {
+            arma::vec BH_x = BH.cols(Iint1) * x.rows(Iint1);
             if (!Iint2.is_empty()) {
-                cc = Br.rows(IM2) - BB.submat(IM2, Iint2) * w->rows(Iint2) - BH.submat(IM2, Iint1) * x.rows(Iint1);
+                arma::vec tmp_BB_w = BB.cols(Iint2) * w->rows(Iint2);
+                cc = Br.rows(IM2) - tmp_BB_w.elem(IM2) - BH_x.elem(IM2);
             } else {
-                cc = Br.rows(IM2) - BH.submat(IM2, Iint1) * x.rows(Iint1);
+                cc = Br.rows(IM2) - BH_x.elem(IM2);
             }
 
-            vv1 = BH.submat(IM2, Iint1) * d1.rows(Iint1);
-            vv2 = B.cols(IM2).t() * R * (BH.submat(Iint2, Iint1) * d1.rows(Iint1));
+            vv1 = BH_d1.elem(IM2);
+            if (!Iint2.is_empty()) {
+                vv2 = B.cols(IM2).t() * (R * BH_d1.elem(Iint2));
+            } else {
+                vv2 = arma::zeros(IM2.n_elem);
+            }
 
             e = (cc) / (vv2 - vv1);
             i8 = arg_min_p(IM2, e, &gamma_wM_moin, &i8_, eps);
@@ -399,33 +419,45 @@ arma::vec homotopy_onecol_l2l0(arma::mat* BB, arma::vec* By, double Tau, SolverS
         }
 
         d = B * arma::sign(c.rows(I));
-        v = BB->submat(J, I) * d;
-        w = (lambda - c.rows(J)) / (1.0 - v);
+        arma::vec tmp_BB_d = BB->cols(I) * d;
 
-        ws = arma::find(w >= 1e-10);
-        if (!ws.empty()) {
-            gamma1 = arma::min(w.elem(ws));
-            i1 = (arma::conv_to<arma::uvec>::from(J.elem(arma::find(w == gamma1)))).at(0);
-        } else {
-            gamma1 = 1e10;
+        double gamma1 = 1e10;
+        arma::uword i1 = 0;
+        for (arma::uword j = 0; j < N; ++j) {
+            if (JJ(j) == 1) {
+                double val = (lambda - c(j)) / (1.0 - tmp_BB_d(j));
+                if (val >= 1e-10 && val < gamma1) {
+                    gamma1 = val;
+                    i1 = j;
+                }
+            }
         }
 
-        w = (lambda + c.rows(J)) / (1.0 + v);
-        ws = arma::find(w >= 1e-10);
-        if (!ws.empty()) {
-            gamma2 = arma::min(w.elem(ws));
-            i2 = (arma::conv_to<arma::uvec>::from(J.elem(arma::find(w == gamma2)))).at(0);
-        } else {
-            gamma2 = 1e10;
+        double gamma2 = 1e10;
+        arma::uword i2 = 0;
+        for (arma::uword j = 0; j < N; ++j) {
+            if (JJ(j) == 1) {
+                double val = (lambda + c(j)) / (1.0 + tmp_BB_d(j));
+                if (val >= 1e-10 && val < gamma2) {
+                    gamma2 = val;
+                    i2 = j;
+                }
+            }
         }
 
-        w = -x.rows(I) / d;
-        ws = arma::find(w >= 1e-10);
-        if (!ws.empty()) {
-            gamma3 = arma::min(w.elem(ws));
-            i3 = (arma::conv_to<arma::uvec>::from(I.elem(arma::find(w == gamma3)))).at(0);
-        } else {
-            gamma3 = 1e10;
+        double gamma3 = 1e10;
+        arma::uword i3 = 0;
+        arma::uword pos_i3 = 0;
+        for (arma::uword k = 0; k < I.n_elem; ++k) {
+            double dk = d(k);
+            if (dk != 0.0) {
+                double val = -x(I(k)) / dk;
+                if (val >= 1e-10 && val < gamma3) {
+                    gamma3 = val;
+                    i3 = I(k);
+                    pos_i3 = k;
+                }
+            }
         }
 
         gamma = std::min(gamma1, std::min(gamma2, gamma3));
@@ -450,7 +482,7 @@ arma::vec homotopy_onecol_l2l0(arma::mat* BB, arma::vec* By, double Tau, SolverS
 
         if (gamma == gamma3) {
             JJ.at(i3) = 1;
-            I.shed_row((arma::conv_to<arma::uvec>::from(arma::find(I == i3)))(0));
+            I.shed_row(pos_i3);
             i = i3;
             add = 0;
         } else {
@@ -570,10 +602,20 @@ arma::vec mixed_BigM_homotopytemps_l2pl0(const arma::mat& B, arma::vec* w, arma:
     J = arma::find(Etat_var_x == 0);
 
     for (int it = 0; it < niter; it++) {
-        v1 = HH.submat(J, Iint1) * d1.rows(Iint1);
+        arma::vec HH_d1 = HH.cols(Iint1) * d1.rows(Iint1);
+        v1 = HH_d1.elem(J);
 
+        arma::vec BH_d1;
+        if (!Iint2.is_empty() || !IM2.is_empty()) {
+            BH_d1 = BH.cols(Iint1) * d1.rows(Iint1);
+        }
+
+        arma::vec BH_d1_Iint2;
+        arma::vec HB_BH_d1;
         if (!Iint2.is_empty()) {
-            v2 = HB.submat(J, Iint2) * inv_BB * (BH.submat(Iint2, Iint1) * d1.rows(Iint1));
+            BH_d1_Iint2 = inv_BB * BH_d1.elem(Iint2);
+            HB_BH_d1 = HB.cols(Iint2) * BH_d1_Iint2;
+            v2 = HB_BH_d1.elem(J);
         } else {
             v2 = arma::zeros(J.n_elem);
         }
@@ -593,8 +635,12 @@ arma::vec mixed_BigM_homotopytemps_l2pl0(const arma::mat& B, arma::vec* w, arma:
         gamma = std::min(gamma_xint_plus_P, std::min(gamma_xint_plus_N, std::min(gamma_x0_plus, gamma_xM_plus)));
 
         if (!IM1.is_empty()) {
-            vv1 = HH.submat(IM1, Iint1) * d1.rows(Iint1);
-            vv2 = HB.submat(IM1, Iint2) * inv_BB * (BH.submat(Iint2, Iint1) * d1.rows(Iint1));
+            vv1 = HH_d1.elem(IM1);
+            if (!Iint2.is_empty()) {
+                vv2 = HB_BH_d1.elem(IM1);
+            } else {
+                vv2 = arma::zeros(IM1.n_elem);
+            }
 
             e = (lambda - c.rows(IM1)) / (1.0 - vv2 + vv1);
             i5 = arg_min_p(IM1, e, &gamma_xM_moin_N, &i5_, eps);
@@ -604,21 +650,27 @@ arma::vec mixed_BigM_homotopytemps_l2pl0(const arma::mat& B, arma::vec* w, arma:
         }
 
         if (!Iint2.is_empty()) {
-            d2(Iint2) = -inv_BB.t() * (BH.submat(Iint2, Iint1) * d1.rows(Iint1));
+            d2(Iint2) = -inv_BB.t() * BH_d1.elem(Iint2);
             e = (M * arma::sign(w->rows(Iint2)) - w->rows(Iint2)) / d2.rows(Iint2);
             i7 = arg_min_p(Iint2, e, &gamma_wM_plus, &i7_, eps);
             gamma = std::min(gamma, gamma_wM_plus);
         }
 
         if (!IM2.is_empty()) {
+            arma::vec BH_x = BH.cols(Iint1) * x.rows(Iint1);
             if (!Iint2.is_empty()) {
-                cc = Br.rows(IM2) - BB.submat(IM2, Iint2) * w->rows(Iint2) - BH.submat(IM2, Iint1) * x.rows(Iint1);
+                arma::vec tmp_BB_w = BB.cols(Iint2) * w->rows(Iint2);
+                cc = Br.rows(IM2) - tmp_BB_w.elem(IM2) - BH_x.elem(IM2);
             } else {
-                cc = Br.rows(IM2) - BH.submat(IM2, Iint1) * x.rows(Iint1);
+                cc = Br.rows(IM2) - BH_x.elem(IM2);
             }
 
-            vv1 = BH.submat(IM2, Iint1) * d1.rows(Iint1);
-            vv2 = B.cols(IM2).t() * R * (BH.submat(Iint2, Iint1) * d1.rows(Iint1));
+            vv1 = BH_d1.elem(IM2);
+            if (!Iint2.is_empty()) {
+                vv2 = B.cols(IM2).t() * (R * BH_d1.elem(Iint2));
+            } else {
+                vv2 = arma::zeros(IM2.n_elem);
+            }
 
             e = (cc) / (vv2 - vv1);
             i8 = arg_min_p(IM2, e, &gamma_wM_moin, &i8_, eps);
@@ -890,10 +942,20 @@ arma::vec mixed_BigM_homotopytemps_l0l2(const arma::mat& B, arma::vec* w, arma::
     J = arma::find(Etat_var_x == 0);
 
     for (int it = 0; it < niter; it++) {
-        v1 = HH.submat(J, Iint1) * d1.rows(Iint1);
+        arma::vec HH_d1 = HH.cols(Iint1) * d1.rows(Iint1);
+        v1 = HH_d1.elem(J);
 
+        arma::vec BH_d1;
+        if (!Iint2.is_empty() || !IM2.is_empty()) {
+            BH_d1 = BH.cols(Iint1) * d1.rows(Iint1);
+        }
+
+        arma::vec BH_d1_Iint2;
+        arma::vec HB_BH_d1;
         if (!Iint2.is_empty()) {
-            v2 = HB.submat(J, Iint2) * inv_BB * (BH.submat(Iint2, Iint1) * d1.rows(Iint1));
+            BH_d1_Iint2 = inv_BB * BH_d1.elem(Iint2);
+            HB_BH_d1 = HB.cols(Iint2) * BH_d1_Iint2;
+            v2 = HB_BH_d1.elem(J);
         } else {
             v2 = arma::zeros(J.n_elem);
         }
@@ -913,8 +975,12 @@ arma::vec mixed_BigM_homotopytemps_l0l2(const arma::mat& B, arma::vec* w, arma::
         gamma = std::min(gamma_xint_plus_P, std::min(gamma_xint_plus_N, std::min(gamma_x0_plus, gamma_xM_plus)));
 
         if (!IM1.is_empty()) {
-            vv1 = HH.submat(IM1, Iint1) * d1.rows(Iint1);
-            vv2 = HB.submat(IM1, Iint2) * inv_BB * (BH.submat(Iint2, Iint1) * d1.rows(Iint1));
+            vv1 = HH_d1.elem(IM1);
+            if (!Iint2.is_empty()) {
+                vv2 = HB_BH_d1.elem(IM1);
+            } else {
+                vv2 = arma::zeros(IM1.n_elem);
+            }
 
             e = (lambda - c.rows(IM1)) / (1.0 - vv2 + vv1);
             i5 = arg_min_p(IM1, e, &gamma_xM_moin_N, &i5_, eps);
@@ -924,21 +990,27 @@ arma::vec mixed_BigM_homotopytemps_l0l2(const arma::mat& B, arma::vec* w, arma::
         }
 
         if (!Iint2.is_empty()) {
-            d2(Iint2) = -inv_BB.t() * (BH.submat(Iint2, Iint1) * d1.rows(Iint1));
+            d2(Iint2) = -inv_BB.t() * BH_d1.elem(Iint2);
             e = (M * arma::sign(w->rows(Iint2)) - w->rows(Iint2)) / d2.rows(Iint2);
             i7 = arg_min_p(Iint2, e, &gamma_wM_plus, &i7_, eps);
             gamma = std::min(gamma, gamma_wM_plus);
         }
 
         if (!IM2.is_empty()) {
+            arma::vec BH_x = BH.cols(Iint1) * x.rows(Iint1);
             if (!Iint2.is_empty()) {
-                cc = Br.rows(IM2) - BB.submat(IM2, Iint2) * w->rows(Iint2) - BH.submat(IM2, Iint1) * x.rows(Iint1);
+                arma::vec tmp_BB_w = BB.cols(Iint2) * w->rows(Iint2);
+                cc = Br.rows(IM2) - tmp_BB_w.elem(IM2) - BH_x.elem(IM2);
             } else {
-                cc = Br.rows(IM2) - BH.submat(IM2, Iint1) * x.rows(Iint1);
+                cc = Br.rows(IM2) - BH_x.elem(IM2);
             }
 
-            vv1 = BH.submat(IM2, Iint1) * d1.rows(Iint1);
-            vv2 = B.cols(IM2).t() * R * (BH.submat(Iint2, Iint1) * d1.rows(Iint1));
+            vv1 = BH_d1.elem(IM2);
+            if (!Iint2.is_empty()) {
+                vv2 = B.cols(IM2).t() * (R * BH_d1.elem(Iint2));
+            } else {
+                vv2 = arma::zeros(IM2.n_elem);
+            }
 
             e = (cc) / (vv2 - vv1);
             i8 = arg_min_p(IM2, e, &gamma_wM_moin, &i8_, eps);

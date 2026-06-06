@@ -124,4 +124,28 @@ PYBIND11_MODULE(bbsparse, m) {
             arma::vec arma_y = numpy_to_vec(y);
             return self.solve_l0l2(arma_A, arma_y, epsilon);
         }, py::arg("A"), py::arg("y"), py::arg("epsilon"));
+
+    // Expose legacy (unoptimized) version under bbsparse.legacy.BBSparseSolver
+    py::module_ m_legacy = m.def_submodule("legacy", "Legacy (non-optimized) solver implementation");
+
+    py::class_<bbsparse::legacy::BBSparseSolver>(m_legacy, "BBSparseSolver")
+        .def(py::init<const bbsparse::SolverOptions&>(), py::arg("options") = bbsparse::SolverOptions())
+        .def("set_options", &bbsparse::legacy::BBSparseSolver::set_options)
+        .def("get_options", &bbsparse::legacy::BBSparseSolver::get_options)
+        .def("solve_l2l0", [](bbsparse::legacy::BBSparseSolver& self, py::array_t<double> A, py::array_t<double> y, int k) {
+            arma::mat arma_A = numpy_to_mat(A);
+            arma::vec arma_y = numpy_to_vec(y);
+            return self.solve_l2l0(arma_A, arma_y, k);
+        }, py::arg("A"), py::arg("y"), py::arg("k"))
+        .def("solve_l2pl0", [](bbsparse::legacy::BBSparseSolver& self, py::array_t<double> A, py::array_t<double> y, double lambda) {
+            arma::mat arma_A = numpy_to_mat(A);
+            arma::vec arma_y = numpy_to_vec(y);
+            return self.solve_l2pl0(arma_A, arma_y, lambda);
+        }, py::arg("A"), py::arg("y"), py::arg("lambda"))
+        .def("solve_l0l2", [](bbsparse::legacy::BBSparseSolver& self, py::array_t<double> A, py::array_t<double> y, double epsilon) {
+            arma::mat arma_A = numpy_to_mat(A);
+            arma::vec arma_y = numpy_to_vec(y);
+            return self.solve_l0l2(arma_A, arma_y, epsilon);
+        }, py::arg("A"), py::arg("y"), py::arg("epsilon"));
 }
+

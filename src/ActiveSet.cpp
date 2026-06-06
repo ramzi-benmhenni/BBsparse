@@ -115,13 +115,16 @@ arma::vec mixed_BigM_featuresign_l2pl0(const arma::mat& B, arma::vec* w, arma::m
     arma::mat inv_BB, R, F, S, inv_S;
     arma::mat inv_Sp = node->invAAQv_in_parent;
 
+    if (!ind_w_in.is_empty()) {
+        inv_BB = arma::inv(BB.submat(ind_w_in, ind_w_in));
+        R = B.cols(ind_w_in) * inv_BB;
+        F = eyeN + R * -B.cols(ind_w_in).t();
+    }
+
     if (node->branch == 0) {
         inv_S = node->invAAQv_in_parent;
     } else {
         if (!ind_w_in.is_empty()) {
-            inv_BB = arma::inv(BB.submat(ind_w_in, ind_w_in));
-            R = B.cols(ind_w_in) * inv_BB;
-            F = eyeN + R * -B.cols(ind_w_in).t();
             S = H->cols(ind_x_in).t() * F * H->cols(ind_x_in);
             inv_S = arma::inv(S);
         } else {
@@ -132,7 +135,16 @@ arma::vec mixed_BigM_featuresign_l2pl0(const arma::mat& B, arma::vec* w, arma::m
         }
     }
 
+    auto compute_F_v = [&](const arma::vec& v) -> arma::vec {
+        if (ind_w_in.is_empty()) {
+            return v;
+        } else {
+            return v - B.cols(ind_w_in) * (inv_BB * (B.cols(ind_w_in).t() * v));
+        }
+    };
+
     thetax = arma::sign(x);
+    bool need_matrix_update = false; // Already computed before the loop
 
     int niter = 1000;
     it = 0;
@@ -172,11 +184,30 @@ arma::vec mixed_BigM_featuresign_l2pl0(const arma::mat& B, arma::vec* w, arma::m
 
             if ((sigma == sigma1) && (ie1 != -1)) {
                 thetax.row(i1) = arma::sign(c1.row(i1));
+                arma::vec v = H->col(i1);
+                arma::vec F_v = compute_F_v(v);
+                if (inv_S.is_empty()) {
+                    inv_S = 1.0 / arma::dot(v, F_v);
+                } else {
+                    arma::vec HPv = H->cols(ind_x_in).t() * F_v;
+                    arma::mat vPv = arma::dot(v, F_v) * arma::ones(1, 1);
+                    inv_S = inversion_rec_add_P(inv_S, HPv, vPv);
+                }
                 deplacer(i1, &ind_x_0, &ind_x_in);
             } else if ((sigma == sigma2) && (ie2 != -1)) {
+                arma::vec v = H->col(i2);
+                arma::vec F_v = compute_F_v(v);
+                if (inv_S.is_empty()) {
+                    inv_S = 1.0 / arma::dot(v, F_v);
+                } else {
+                    arma::vec HPv = H->cols(ind_x_in).t() * F_v;
+                    arma::mat vPv = arma::dot(v, F_v) * arma::ones(1, 1);
+                    inv_S = inversion_rec_add_P(inv_S, HPv, vPv);
+                }
                 deplacer(i2, &ind_x_M, &ind_x_in);
             } else if ((sigma == sigma3) && (ie3 != -1)) {
                 deplacer(i3, &ind_w_M, &ind_w_in);
+                need_matrix_update = true;
             }
         }
 
@@ -191,24 +222,39 @@ arma::vec mixed_BigM_featuresign_l2pl0(const arma::mat& B, arma::vec* w, arma::m
             x_new = x;
             w_new = *w;
 
-            if (!ind_w_in.is_empty()) {
-                inv_BB = arma::inv(BB.submat(ind_w_in, ind_w_in));
-                R = B.cols(ind_w_in) * inv_BB;
-                F = eyeN + R * -B.cols(ind_w_in).t();
-                S = H->cols(ind_x_in).t() * F * H->cols(ind_x_in);
-                inv_S = arma::inv(S);
+            if (need_matrix_update) {
+                if (!ind_w_in.is_empty()) {
+                    inv_BB = arma::inv(BB.submat(ind_w_in, ind_w_in));
+                    R = B.cols(ind_w_in) * inv_BB;
+                    F = eyeN + R * -B.cols(ind_w_in).t();
+                    S = H->cols(ind_x_in).t() * F * H->cols(ind_x_in);
+                    inv_S = arma::inv(S);
+                } else {
+                    if (!ind_x_in.is_empty()) {
+                        S = H->cols(ind_x_in).t() * H->cols(ind_x_in);
+                        inv_S = arma::inv(S);
+                    }
+                }
+                need_matrix_update = false;
+            }
 
+            if (!ind_w_in.is_empty()) {
                 x_new(ind_x_in) = inv_S * (H->cols(ind_x_in).t() * F * r - lambda * thetax(ind_x_in));
                 w_new(ind_w_in) = R.t() * (r - H->cols(ind_x_in) * x_new(ind_x_in));
             } else {
                 if (!ind_x_in.is_empty()) {
-                    S = H->cols(ind_x_in).t() * H->cols(ind_x_in);
-                    inv_S = arma::inv(S);
                     x_new(ind_x_in) = inv_S * (H->cols(ind_x_in).t() * r - lambda * thetax(ind_x_in));
                 }
             }
 
-            fobj_lsearch = fobj_featuresign(x, *w, B, *H, y, lambda);
+            // Compute base residual and direction vector to avoid full matrix-vector multiplications during line search
+            arma::vec res_0 = r;
+            if (!ind_x_in.is_empty()) {
+                res_0 -= H->cols(ind_x_in) * x(ind_x_in);
+            }
+            if (!ind_w_in.is_empty()) {
+                res_0 -= B.cols(ind_w_in) * w->rows(ind_w_in);
+            }
 
             if (all(arma::sign(x(ind_x_in)) == arma::sign(x_new(ind_x_in))) || ind_x_in.is_empty()) {
                 if (all(arma::abs(x_new) <= M) || x_new.is_empty()) {
@@ -224,6 +270,26 @@ arma::vec mixed_BigM_featuresign_l2pl0(const arma::mat& B, arma::vec* w, arma::m
 
             d1 = (x_new(ind_x_in) - x(ind_x_in));
             d2 = (w_new(ind_w_in) - w->rows(ind_w_in));
+
+            arma::vec v_dir = arma::zeros(N);
+            if (!ind_x_in.is_empty()) {
+                v_dir += H->cols(ind_x_in) * d1;
+            }
+            if (!ind_w_in.is_empty()) {
+                v_dir += B.cols(ind_w_in) * d2;
+            }
+
+            double l1_x_base = ind_x_M.n_elem * M;
+            auto get_fobj_t = [&](double t) -> double {
+                arma::vec res_t = res_0 - t * v_dir;
+                double l1_norm = l1_x_base;
+                if (!ind_x_in.is_empty()) {
+                    l1_norm += arma::sum(arma::abs(x(ind_x_in) + t * d1));
+                }
+                return 0.5 * arma::dot(res_t, res_t) + lambda * l1_norm;
+            };
+
+            fobj_lsearch = get_fobj_t(0.0);
 
             progress_xMp = (+M - x(ind_x_in)) / d1;
             progress_xMn = (-M - x(ind_x_in)) / d1;
@@ -272,13 +338,7 @@ arma::vec mixed_BigM_featuresign_l2pl0(const arma::mat& B, arma::vec* w, arma::m
                     continue;
                 }
 
-                sx_temp = x;
-                sw_temp = *w;
-
-                sx_temp(ind_x_in) = x(ind_x_in) + d1 * t;
-                sw_temp(ind_w_in) = w->rows(ind_w_in) + d2 * t;
-
-                fobj_temp = fobj_featuresign(sx_temp, sw_temp, B, *H, y, lambda);
+                fobj_temp = get_fobj_t(t);
 
                 if (fobj_temp < fobj_lsearch) {
                     fobj_lsearch = fobj_temp;
@@ -290,14 +350,7 @@ arma::vec mixed_BigM_featuresign_l2pl0(const arma::mat& B, arma::vec* w, arma::m
             }
 
             t = progress_born;
-
-            sx_temp = x;
-            sw_temp = *w;
-
-            sx_temp(ind_x_in) = x(ind_x_in) + d1 * t;
-            sw_temp(ind_w_in) = w->rows(ind_w_in) + d2 * t;
-
-            fobj_temp = fobj_featuresign(sx_temp, sw_temp, B, *H, y, lambda);
+            fobj_temp = get_fobj_t(t);
 
             if (fobj_temp < fobj_lsearch) {
                 fobj_lsearch = fobj_temp;
@@ -306,8 +359,8 @@ arma::vec mixed_BigM_featuresign_l2pl0(const arma::mat& B, arma::vec* w, arma::m
             }
 
             if ((lsearch > 0.0) && (lsearch < progress_born)) {
-                x(ind_x_in) = x(ind_x_in) + ((x_new(ind_x_in) - x(ind_x_in)) % (lsearch * arma::ones(ind_x_in.n_elem)));
-                w->rows(ind_w_in) = w->rows(ind_w_in) + ((w_new(ind_w_in) - w->rows(ind_w_in)) % (lsearch * arma::ones(ind_w_in.n_elem)));
+                x(ind_x_in) = x(ind_x_in) + d1 * lsearch;
+                w->rows(ind_w_in) = w->rows(ind_w_in) + d2 * lsearch;
                 thetax(ind_x_in) = arma::sign(x(ind_x_in));
 
                 int pos_dep = static_cast<int>(deplacer(id_lsearch, &ind_x_in, &ind_x_0));
@@ -319,8 +372,8 @@ arma::vec mixed_BigM_featuresign_l2pl0(const arma::mat& B, arma::vec* w, arma::m
                 }
 
             } else if ((lsearch > 0.0) && lsearch == progress_born) {
-                x(ind_x_in) = x(ind_x_in) + ((x_new(ind_x_in) - x(ind_x_in)) % (lsearch * arma::ones(ind_x_in.n_elem)));
-                w->rows(ind_w_in) = w->rows(ind_w_in) + ((w_new(ind_w_in) - w->rows(ind_w_in)) % (lsearch * arma::ones(ind_w_in.n_elem)));
+                x(ind_x_in) = x(ind_x_in) + d1 * lsearch;
+                w->rows(ind_w_in) = w->rows(ind_w_in) + d2 * lsearch;
                 thetax(ind_x_in) = arma::sign(x(ind_x_in));
 
                 if (lsearch != 1.0) {

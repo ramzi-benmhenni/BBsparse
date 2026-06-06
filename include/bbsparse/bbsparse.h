@@ -96,6 +96,23 @@ private:
     SolverOptions options_;
 };
 
+namespace legacy {
+
+class BBSparseSolver {
+public:
+    explicit BBSparseSolver(const SolverOptions& options = SolverOptions());
+    void set_options(const SolverOptions& options);
+    SolverOptions get_options() const;
+    SolverResults solve_l2l0(const arma::mat& A, const arma::vec& y, int k);
+    SolverResults solve_l2pl0(const arma::mat& A, const arma::vec& y, double lambda);
+    SolverResults solve_l0l2(const arma::mat& A, const arma::vec& y, double epsilon);
+
+private:
+    SolverOptions options_;
+};
+
+} // namespace legacy
+
 } // namespace bbsparse
 
 #endif // BBSPARSE_H

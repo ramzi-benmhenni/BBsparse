@@ -35,6 +35,11 @@ set(LIB_SOURCES
     src/ActiveSet.cpp
     src/CplexWrapper.cpp
     src/BBSparseSolver.cpp
+    src/legacy/Util.cpp
+    src/legacy/Homotopy.cpp
+    src/legacy/ActiveSet.cpp
+    src/legacy/CplexWrapper.cpp
+    src/legacy/BBSparseSolver.cpp
 )
 add_library(bbsparse STATIC ${LIB_SOURCES})
 
